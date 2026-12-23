@@ -465,11 +465,11 @@ fail/alice> merge /bob
   I couldn't automatically merge fail/bob into fail/alice.
 
   You're now on a temporary branch, merge-bob-into-alice, and
-  the definitions to fix are in merge-bob-into-alice-0d11cbd6.u.
+  the definitions to fix are in merge-bob-into-alice-85f396d7.u.
 
   Edit the file, then run:
 
-      fail/merge-bob-into-alice> load merge-bob-into-alice-0d11cbd6.u
+      fail/merge-bob-into-alice> load merge-bob-into-alice-85f396d7.u
 
   If `load` reports errors, fix them and run it again. When the
   file loads with no errors, run:
@@ -484,7 +484,7 @@ fail/alice> merge /bob
   until a successful `update`.
 ```
 
-``` unison :added-by-ucm merge-bob-into-alice-0d11cbd6.u
+``` unison :added-by-ucm merge-bob-into-alice-85f396d7.u
 user : Nat
 user =
   use Nat +
@@ -745,11 +745,11 @@ crossfail/alice> merge /bob
   crossfail/alice.
 
   You're now on a temporary branch, merge-bob-into-alice, and
-  the definitions to fix are in merge-bob-into-alice-b1cd0dad.u.
+  the definitions to fix are in merge-bob-into-alice-8c403f29.u.
 
   Edit the file, then run:
 
-      crossfail/merge-bob-into-alice> load merge-bob-into-alice-b1cd0dad.u
+      crossfail/merge-bob-into-alice> load merge-bob-into-alice-8c403f29.u
 
   If `load` reports errors, fix them and run it again. When the
   file loads with no errors, run:
@@ -764,7 +764,7 @@ crossfail/alice> merge /bob
   until a successful `update`.
 ```
 
-``` unison :added-by-ucm merge-bob-into-alice-b1cd0dad.u
+``` unison :added-by-ucm merge-bob-into-alice-8c403f29.u
 c : Nat
 c =
   use Nat +
@@ -876,11 +876,11 @@ builtin/alice> merge /bob
   I couldn't automatically merge builtin/bob into builtin/alice.
 
   You're now on a temporary branch, merge-bob-into-alice, and
-  the definitions to fix are in merge-bob-into-alice-3a64d74a.u.
+  the definitions to fix are in merge-bob-into-alice-d88c81f5.u.
 
   Edit the file, then run:
 
-      builtin/merge-bob-into-alice> load merge-bob-into-alice-3a64d74a.u
+      builtin/merge-bob-into-alice> load merge-bob-into-alice-d88c81f5.u
 
   If `load` reports errors, fix them and run it again. When the
   file loads with no errors, run:
@@ -895,10 +895,182 @@ builtin/alice> merge /bob
   until a successful `update`.
 ```
 
-``` unison :added-by-ucm merge-bob-into-alice-3a64d74a.u
+``` unison :added-by-ucm merge-bob-into-alice-d88c81f5.u
 c : Nat
 c =
   use Nat +
   x + 1
 
+```
+
+A reference moves once. Bob's `n` has the hash that `m` had, so a dependent that uses `n` isn't taken for one that uses
+`m`, whether it's typechecked again (`d`, since `pick` changed its type) or substituted (`e` and `g`):
+
+``` ucm :hide
+shift/main> builtins.merge lib.builtin
+```
+
+``` unison :hide
+n : Nat
+n = 1
+
+m : Nat
+m = 2
+
+pick : Nat -> Nat
+pick x = x
+```
+
+``` ucm :hide
+shift/main> update
+
+shift/main> branch alice
+
+shift/main> branch bob
+```
+
+``` unison :hide
+d : Nat
+d = pick n
+
+e : Nat
+e = n + 10
+
+g : Nat
+g = m + 10
+```
+
+``` ucm :hide
+shift/alice> update
+```
+
+``` unison :hide
+n : Nat
+n = 2
+
+m : Nat
+m = 3
+
+pick : a -> a
+pick x = x
+```
+
+``` ucm :hide
+shift/bob> update
+```
+
+``` ucm
+shift/alice> merge /bob
+
+  Loading namespaces...
+
+  Computing diff...
+
+  Loading definitions...
+
+  Computing merge...
+
+  I merged shift/bob into shift/alice.
+
+shift/alice> view n m d e g
+
+  d : Nat
+  d = pick n
+
+  e : Nat
+  e =
+    use Nat +
+    n + 10
+
+  g : Nat
+  g =
+    use Nat +
+    m + 10
+
+  m : Nat
+  m = 3
+
+  n : Nat
+  n = 2
+```
+
+``` unison
+> (d, e, g)
+```
+
+``` ucm :added-by-ucm
+  Loading changes detected in scratch.u.
+
+  No changes found.
+
+    1 | > (d, e, g)
+          ⧩
+          (2, 12, 13)
+```
+
+Constructors of the same shape can trade places without changing the hash of their type, and a dependent follows their
+names:
+
+``` ucm :hide
+constructors/main> builtins.merge lib.builtin
+```
+
+``` unison :hide
+type T = Foo Nat | Bar Nat
+```
+
+``` ucm :hide
+constructors/main> update
+
+constructors/main> branch alice
+
+constructors/main> branch bob
+```
+
+``` unison :hide
+f : T
+f = Foo 1
+
+g : T -> Text
+g = cases
+  Foo _ -> "foo"
+  Bar _ -> "bar"
+```
+
+``` ucm :hide
+constructors/alice> update
+```
+
+``` unison :hide
+type T = Bar Nat | Foo Nat
+```
+
+``` ucm :hide
+constructors/bob> update
+```
+
+``` ucm
+constructors/alice> merge /bob
+
+  Loading namespaces...
+
+  Computing diff...
+
+  Loading definitions...
+
+  Computing merge...
+
+  I merged constructors/bob into constructors/alice.
+
+constructors/alice> view T f g
+
+  type T = Bar Nat | Foo Nat
+
+  f : T
+  f = Foo 1
+
+  g : T -> Text
+  g = cases
+    Foo _ -> "foo"
+    Bar _ -> "bar"
 ```

@@ -9,6 +9,7 @@ import Data.Set qualified as Set
 import Unison.ABT qualified as ABT
 import Unison.DataDeclaration (Decl)
 import Unison.DataDeclaration qualified as Decl
+import Unison.LabeledDependency qualified as LD
 import Unison.Name (Name)
 import Unison.Names (Names (..))
 import Unison.Names qualified as Names
@@ -16,6 +17,7 @@ import Unison.Parser.Ann (Ann)
 import Unison.Prelude
 import Unison.Reference (Reference' (ReferenceBuiltin, ReferenceDerived), TermReference, TermReferenceId, TypeReference, TypeReferenceId)
 import Unison.Reference qualified as Reference
+import Unison.Referent (Referent)
 import Unison.Referent qualified as Referent
 import Unison.Symbol (Symbol)
 import Unison.Term (Term)
@@ -25,6 +27,7 @@ import Unison.Type qualified as Type
 import Unison.Typechecker.TypeLookup (TypeLookup (..))
 import Unison.UnisonFile (TypecheckedUnisonFile)
 import Unison.UnisonFile qualified as UF
+import Unison.UnisonFile.Names qualified as UF
 import Unison.UnisonFile.Propagate
 import Unison.Util.Defns (Defns (..), DefnsF)
 import Unison.Util.Relation qualified as Relation
@@ -94,13 +97,15 @@ propagateMerge typecheck loadTypeLookup printed merged dependents = do
                 types = Set.empty
               }
 
+      let declRefs = fileDeclRefs declFile
+
       let typeDestination :: TypeReference -> Maybe TypeReference
           typeDestination ref =
             traverse targetOf (Set.toList (Names.namesForReference printed ref)) >>= Set.asSingleton . Set.fromList
             where
               targetOf :: Name -> Maybe TypeReference
               targetOf name
-                | Map.member name dependents.types = Reference.fromId <$> Map.lookup name (fileDeclRefs declFile)
+                | Map.member name dependents.types = Reference.fromId <$> Map.lookup name declRefs
                 | otherwise = Set.asSingleton (Relation.lookupDom name merged.types)
 
       let typeRefs =
@@ -108,7 +113,8 @@ propagateMerge typecheck loadTypeLookup printed merged dependents = do
               (\(_, (term, typ)) -> Term.typeDependencies term <> Term.constructorDependencies term <> Type.dependencies typ)
               dependents.terms
               <> foldMap Type.dependencies storedTypes
-      let movedTypes = [(ref, new) | ref <- Set.toList typeRefs, Just new <- [typeDestination ref], ref /= new]
+      let typeDestinations = Map.fromSet typeDestination typeRefs
+      let movedTypes = [(ref, new) | (ref, Just new) <- Map.toList typeDestinations, ref /= new]
 
       storedDecls <-
         loadTypeLookup
@@ -137,7 +143,8 @@ propagateMerge typecheck loadTypeLookup printed merged dependents = do
             Map.fromList [(ref, new) | (ref, new) <- movedTypes, isJust (abilityOf ref), abilityOf ref == abilityOf new]
 
       let printedTypes =
-            Set.filter (\ref -> Map.notMember ref typeUpdates && maybe True (/= ref) (typeDestination ref)) typeRefs
+            Map.keysSet $
+              Map.filterWithKey (\ref new -> Map.notMember ref typeUpdates && new /= Just ref) typeDestinations
 
       let retype = retypeWith typeUpdates
 
@@ -166,20 +173,34 @@ propagateMerge typecheck loadTypeLookup printed merged dependents = do
               term@(Term.Ref' ref) -> Term.ref (ABT.annotation term) <$> Map.lookup ref moved
               _ -> Nothing
 
-      -- A reference that moves to a term of another type is a change of type in its destination
+      -- A reference that moves to a term of another type is a change of type in its destination. A dependent's stored
+      -- type still names the old types, but a term in the merged namespace has the type it's going to have.
       let changed =
             Set.fromList
               [ id
               | (ref, target) <- movedTerms,
                 ReferenceDerived id <- [targetReference target],
-                fmap retype (Map.lookup ref storedTypes) /= fmap retype (Map.lookup (targetReference target) storedTypes)
+                let newType = Map.lookup (targetReference target) storedTypes,
+                fmap retype (Map.lookup ref storedTypes) /= case target of
+                  Target'Dependent _ -> fmap retype newType
+                  Target'Namespace _ -> newType
               ]
+
+      -- Constructors of the same shape can trade names without changing the reference of their type, so a constructor is
+      -- looked up by name too
+      let mergedConstructors = (UF.typecheckedToNames declFile).terms <> merged.terms
+          keepsItsNames :: Referent -> Bool
+          keepsItsNames constructor =
+            let names = Names.namesForReferent printed constructor
+             in not (Set.null names)
+                  && all (\name -> Relation.lookupDom name mergedConstructors == Set.singleton constructor) names
 
       let mustPrint :: Term Symbol Ann -> Type Symbol Ann -> Bool
           mustPrint term typ =
             not (Set.disjoint (Term.constructorDependencies term) (Map.keysSet typeUpdates))
               || not (Set.disjoint (Term.typeDependencies term <> Term.constructorDependencies term <> Type.dependencies typ) printedTypes)
               || not (Set.disjoint (Term.termDependencies term) printedTerms)
+              || not (all keepsItsNames [Referent.Con ref typ | LD.ConReference ref typ <- Set.toList (Term.labeledDependencies term)])
               || not (null [() | Term.TermLink' _ <- ABT.subterms term])
 
       let aliased :: TermReferenceId -> Bool
