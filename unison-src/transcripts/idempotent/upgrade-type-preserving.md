@@ -338,11 +338,11 @@ broken/main> upgrade old new
   I couldn't automatically upgrade old to new.
 
   You're now on a temporary branch, upgrade-old-to-new, and the
-  definitions to fix are in upgrade-old-to-new-ea48b847.u.
+  definitions to fix are in upgrade-old-to-new-f672de84.u.
 
   Edit the file, then run:
 
-      broken/upgrade-old-to-new> load upgrade-old-to-new-ea48b847.u
+      broken/upgrade-old-to-new> load upgrade-old-to-new-f672de84.u
 
   If `load` reports errors, fix them and run it again. When the
   file loads with no errors, run:
@@ -358,7 +358,7 @@ broken/main> upgrade old new
   until a successful `update`.
 ```
 
-``` unison :added-by-ucm upgrade-old-to-new-ea48b847.u
+``` unison :added-by-ucm upgrade-old-to-new-f672de84.u
 -- The definitions below no longer typecheck after upgrading.
 -- Please fix the errors, then run `update`.
 
@@ -367,4 +367,79 @@ user =
   use Nat +
   broken 1 + fine
 
+```
+
+A reference moves once. `a2.x` has the hash that `b1.z` has, and upgrading both libraries doesn't take a dependent of
+the first one further, to `b2.z`:
+
+``` ucm :hide
+shift/main> builtins.merge lib.builtin
+```
+
+``` unison :hide
+a1.x : Nat
+a1.x = 1
+
+a1.pick : Nat -> Nat
+a1.pick x = x
+
+a2.x : Nat
+a2.x = 2
+
+a2.pick : a -> a
+a2.pick x = x
+
+b1.z : Nat
+b1.z = 2
+
+b2.z : Nat
+b2.z = 3
+
+d : Nat
+d = a1.pick a1.x
+
+e : Nat
+e = a1.x + 10
+```
+
+``` ucm :hide
+shift/main> update
+
+shift/main> move a1 lib.a1
+
+shift/main> move a2 lib.a2
+
+shift/main> move b1 lib.b1
+
+shift/main> move b2 lib.b2
+```
+
+``` ucm
+shift/main> upgrade a1 a2 b1 b2
+
+  I upgraded a1 to a2 and b1 to b2.
+
+shift/main> view d e
+
+  d : Nat
+  d = pick x
+
+  e : Nat
+  e =
+    use Nat +
+    x + 10
+```
+
+``` unison
+> (d, e)
+```
+
+``` ucm :added-by-ucm
+  Loading changes detected in scratch.u.
+
+  No changes found.
+
+    1 | > (d, e)
+          ⧩
+          (2, 12)
 ```

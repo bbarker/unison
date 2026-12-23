@@ -366,12 +366,15 @@ upgraded ::
   Transaction Upgraded
 upgraded codebase infos references = do
   let destinationOf :: (Ord ref) => (Defns (Relation Referent Name) (Relation TypeReference Name) -> Relation ref Name) -> ref -> Maybe ref
-      destinationOf which ref =
-        case [(info, names) | info <- toList infos, let names = Relation.lookupDom ref (which info.oldLocalDefns), not (Set.null names)] of
-          [(info, names)] ->
-            traverse (\name -> Set.asSingleton (Relation.lookupRan name (which info.newLocalDefns))) (Set.toList names)
-              >>= Set.asSingleton . Set.fromList
-          _ -> Nothing
+      destinationOf which ref
+        -- The printer leaves a reference as it is when one of the new versions has it too
+        | any (\info -> Relation.memberDom ref (which info.oldDeepDefns) && Relation.memberDom ref (which info.newLocalDefns)) infos = Nothing
+        | otherwise =
+            case [(info, names) | info <- toList infos, let names = Relation.lookupDom ref (which info.oldLocalDefns), not (Set.null names)] of
+              [(info, names)] ->
+                traverse (\name -> Set.asSingleton (Relation.lookupRan name (which info.newLocalDefns))) (Set.toList names)
+                  >>= Set.asSingleton . Set.fromList
+              _ -> Nothing
 
   let termDestination :: TermReference -> Maybe TermReference
       termDestination ref = do
